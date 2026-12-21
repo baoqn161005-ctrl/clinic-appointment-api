@@ -6,11 +6,11 @@ Hệ thống RESTful API đặt lịch khám bệnh xây dựng bằng Java và 
 
 | Swagger UI | Unit Test & Concurrency Test |
 | :---: | :---: |
-| ![Swagger UI](docs/swagger-ui.png) | ![Tests Passed](docs/concurrency-test.png) |
+| ![Swagger UI](docs/swagger-ui.png) | ![Tests Passed](docs/Appointment-Tests-Green.png) |
 
 ## Công nghệ sử dụng
 
-- **Ngôn ngữ & Framework:** Java (17/21), Spring Boot, Spring Web, Spring Data JPA, Spring Validation
+- **Ngôn ngữ & Framework:** Java (21), Spring Boot, Spring Web, Spring Data JPA, Spring Validation
 - **Bảo mật:** Spring Security, OAuth2 Resource Server (JWT HS256), BCrypt
 - **Cơ sở dữ liệu:** PostgreSQL 16 (chạy qua Docker Compose)
 - **Tài liệu API & Kiểm thử:** SpringDoc OpenAPI (Swagger UI), JUnit 5, Mockito
