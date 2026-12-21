@@ -8,15 +8,18 @@ import com.clinic.clinic_appointment_api.repository.UserRepository;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Component;
 import java.util.List;
+import org.springframework.security.crypto.password.PasswordEncoder;
 
 @Component
 public class DataSeeder implements CommandLineRunner {
 
     private final UserRepository userRepository;
+    private final PasswordEncoder passwordEncoder;
     private final DoctorRepository doctorRepository;
 
-    public DataSeeder(UserRepository userRepository, DoctorRepository doctorRepository) {
+    public DataSeeder(UserRepository userRepository, PasswordEncoder passwordEncoder, DoctorRepository doctorRepository) {
         this.userRepository = userRepository;
+        this.passwordEncoder = passwordEncoder;
         this.doctorRepository = doctorRepository;
     }
 
@@ -25,8 +28,8 @@ public class DataSeeder implements CommandLineRunner {
         if (userRepository.count() == 0) {
             userRepository.saveAll(List.of(
                 // Mật khẩu tạm dạng chữ thường để thử nghiệp vụ; sang bước đăng nhập sẽ đổi sang mã hóa
-                new User("Quản trị viên", "admin@clinic.local", "TEMP_HASH_ADMIN", Role.ADMIN),
-                new User("Nguyễn Minh An", "patient1@clinic.local", "TEMP_HASH_PATIENT", Role.PATIENT)
+                new User("Quản trị viên", "admin@clinic.local", passwordEncoder.encode("Admin123!"), Role.ADMIN),
+                new User("Nguyễn Minh An", "patient1@clinic.local", passwordEncoder.encode("Patient123!"), Role.PATIENT)
             ));
         }
 

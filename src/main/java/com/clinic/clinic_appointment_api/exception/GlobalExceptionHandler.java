@@ -1,5 +1,6 @@
 package com.clinic.clinic_appointment_api.exception;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -9,6 +10,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -73,5 +75,26 @@ public class GlobalExceptionHandler {
             HttpStatus status, String error, String message, Map<String, String> fieldErrors) {
         ApiErrorResponse body = new ApiErrorResponse(Instant.now(), status.value(), error, message, fieldErrors);
         return ResponseEntity.status(status).body(body);
+    }
+
+    @ExceptionHandler(UnauthorizedException.class)
+    public ResponseEntity<ApiErrorResponse> handleUnauthorized(UnauthorizedException ex) {
+        return build(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", ex.getMessage(), Map.of());
+    }
+
+    // Import thêm: org.springframework.dao.DataIntegrityViolationException; java.sql.SQLException;
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ApiErrorResponse> handleDataIntegrity(DataIntegrityViolationException ex) {
+        Throwable cause = ex;
+        while (cause != null) {
+            if (cause instanceof SQLException sqlEx && "23P01".equals(sqlEx.getSQLState())) {
+                return build(HttpStatus.CONFLICT, "BOOKING_CONFLICT",
+                    "Bác sĩ đã có lịch khám trong khung giờ này", Map.of());
+            }
+            cause = cause.getCause();
+        }
+        return build(HttpStatus.CONFLICT, "DATA_CONFLICT",
+            "Dữ liệu bị trùng hoặc vi phạm ràng buộc hệ thống", Map.of());
     }
 }

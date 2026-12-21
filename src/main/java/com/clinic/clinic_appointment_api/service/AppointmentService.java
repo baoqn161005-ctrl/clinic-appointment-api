@@ -30,6 +30,7 @@ import com.clinic.clinic_appointment_api.repository.AppointmentRepository;
 import com.clinic.clinic_appointment_api.repository.DoctorRepository;
 import com.clinic.clinic_appointment_api.repository.UserRepository;
 
+
 @Service
 public class AppointmentService {
 
@@ -57,18 +58,18 @@ public class AppointmentService {
     }
 
     @Transactional
-    public AppointmentResponse create(CreateAppointmentRequest req) {
+    public AppointmentResponse create(CreateAppointmentRequest req, Long patientId) {
         // 1. Chặn các yêu cầu vô lý ngay từ cửa
         validateTimeRange(req.startTime(), req.endTime());
 
-        Doctor doctor = doctorRepository.findById(req.doctorId())
+        Doctor doctor = doctorRepository.findByIdForUpdate(req.doctorId())
             .orElseThrow(() -> new NotFoundException("Không tìm thấy bác sĩ với id: " + req.doctorId()));
         if (!doctor.isActive()) {
             throw new ConflictException("Bác sĩ hiện đang tạm nghỉ, không nhận lịch mới");
         }
 
-        User patient = userRepository.findById(req.patientId())
-            .orElseThrow(() -> new NotFoundException("Không tìm thấy bệnh nhân với id: " + req.patientId()));
+        User patient = userRepository.findById(patientId)
+            .orElseThrow(() -> new NotFoundException("Không tìm thấy bệnh nhân với id: " + patientId));
 
         // 2. Kiểm tra trùng giờ
         boolean overlapped = appointmentRepository.existsOverlapping(
@@ -102,14 +103,18 @@ public class AppointmentService {
     }
 
     @Transactional
-    public AppointmentResponse reschedule(Long appointmentId, RescheduleAppointmentRequest req) {
+    public AppointmentResponse reschedule(
+            Long appointmentId, Long currentUserId, boolean isAdmin, RescheduleAppointmentRequest req) {
         validateTimeRange(req.startTime(), req.endTime());
 
         Appointment appointment = findAppointmentOrThrow(appointmentId);
+        checkOwnerOrAdmin(appointment, currentUserId, isAdmin);
 
-        // Chỉ chính chủ đơn mới được đổi giờ
-        if (!appointment.getPatient().getId().equals(req.patientId())) {
-            throw new ForbiddenException("Bạn không có quyền đổi lịch khám của người khác");
+        // Khóa bác sĩ trước khi kiểm tra trùng giờ để đổi lịch không đụng với đặt mới cùng lúc
+        Doctor doctor = doctorRepository.findByIdForUpdate(appointment.getDoctor().getId())
+            .orElseThrow(() -> new NotFoundException("Không tìm thấy bác sĩ"));
+        if (!doctor.isActive()) {
+            throw new ConflictException("Bác sĩ hiện đang tạm nghỉ, không thể đổi lịch");
         }
         if (!ACTIVE_STATUSES.contains(appointment.getStatus())) {
             throw new ConflictException("Chỉ đổi giờ được với lịch đang chờ xác nhận hoặc đã xác nhận");
@@ -117,18 +122,9 @@ public class AppointmentService {
         if (!appointment.getStartTime().isAfter(Instant.now())) {
             throw new ConflictException("Không thể đổi lịch khám đã bắt đầu hoặc đã qua");
         }
-        if (!appointment.getDoctor().isActive()) {
-            throw new ConflictException("Bác sĩ hiện đang tạm nghỉ, không thể đổi lịch");
-        }
 
-        // Loại trừ chính ID của đơn này để không tự báo trùng với mình
         boolean overlapped = appointmentRepository.existsOverlappingExcludingId(
-            appointment.getDoctor().getId(),
-            appointment.getId(),
-            req.startTime(),
-            req.endTime(),
-            ACTIVE_STATUSES
-        );
+            doctor.getId(), appointment.getId(), req.startTime(), req.endTime(), ACTIVE_STATUSES);
         if (overlapped) {
             throw new ConflictException("Khung giờ mới bị trùng với một lịch khám khác của bác sĩ");
         }
@@ -138,17 +134,14 @@ public class AppointmentService {
         if (req.reason() != null && !req.reason().isBlank()) {
             appointment.setReason(req.reason().trim());
         }
-
         return AppointmentResponse.from(appointmentRepository.save(appointment));
     }
 
     @Transactional
-    public AppointmentResponse cancel(Long appointmentId, Long patientId) {
+    public AppointmentResponse cancel(Long appointmentId, Long currentUserId, boolean isAdmin) {
         Appointment appointment = findAppointmentOrThrow(appointmentId);
+        checkOwnerOrAdmin(appointment, currentUserId, isAdmin);
 
-        if (!appointment.getPatient().getId().equals(patientId)) {
-            throw new ForbiddenException("Bạn không có quyền hủy lịch khám của người khác");
-        }
         if (!ACTIVE_STATUSES.contains(appointment.getStatus())) {
             throw new ConflictException("Lịch khám này đã hủy hoặc đã quá hạn trước đó");
         }
@@ -157,6 +150,24 @@ public class AppointmentService {
         }
 
         appointment.setStatus(AppointmentStatus.CANCELLED);
+        appointment.setExpiresAt(null);
+        return AppointmentResponse.from(appointmentRepository.save(appointment));
+    }
+
+    @Transactional
+    public AppointmentResponse confirm(Long appointmentId, Long currentUserId, boolean isAdmin) {
+        Appointment appointment = findAppointmentOrThrow(appointmentId);
+        checkOwnerOrAdmin(appointment, currentUserId, isAdmin);
+
+        if (appointment.getStatus() != AppointmentStatus.PENDING) {
+            throw new ConflictException("Chỉ có thể xác nhận lịch đang ở trạng thái chờ xác nhận");
+        }
+        // Chặn xác nhận ngay cả khi đơn vừa quá 15 phút mà tác vụ quét 60 giây chưa kịp chạy tới
+        if (appointment.getExpiresAt() != null && !appointment.getExpiresAt().isAfter(Instant.now())) {
+            throw new ConflictException("Lịch khám đã quá hạn giữ chỗ 15 phút, vui lòng đặt lại");
+        }
+
+        appointment.setStatus(AppointmentStatus.CONFIRMED);
         appointment.setExpiresAt(null);
         return AppointmentResponse.from(appointmentRepository.save(appointment));
     }
@@ -198,6 +209,14 @@ public class AppointmentService {
         return freeSlots;
     }
 
+    @Transactional(readOnly = true)
+    public List<AppointmentResponse> getAllAppointments() {
+        return appointmentRepository.findAllByOrderByStartTimeDesc()
+            .stream()
+            .map(AppointmentResponse::from)
+            .toList();
+    }
+
     private void validateTimeRange(Instant startTime, Instant endTime) {
         if (!endTime.isAfter(startTime)) {
             throw new BadRequestException("Giờ kết thúc phải sau giờ bắt đầu");
@@ -226,4 +245,12 @@ public class AppointmentService {
         return appointmentRepository.findById(id)
             .orElseThrow(() -> new NotFoundException("Không tìm thấy lịch khám với id: " + id));
     }
+
+    private void checkOwnerOrAdmin(Appointment appointment, Long currentUserId, boolean isAdmin) {
+        if (!isAdmin && !appointment.getPatient().getId().equals(currentUserId)) {
+            throw new ForbiddenException("Bạn không có quyền thao tác trên lịch khám của người khác");
+        }
+    }
+
+
 }

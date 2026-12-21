@@ -5,8 +5,6 @@ import jakarta.validation.constraints.Size;
 import java.time.Instant;
 
 public record RescheduleAppointmentRequest(
-    @NotNull(message = "Thiếu mã bệnh nhân")
-    Long patientId,
 
     @NotNull(message = "Thiếu giờ bắt đầu mới")
     Instant startTime,

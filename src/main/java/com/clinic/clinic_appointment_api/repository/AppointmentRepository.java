@@ -1,6 +1,7 @@
 package com.clinic.clinic_appointment_api.repository;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -61,5 +62,20 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long> 
         @Param("dayStart") Instant dayStart,
         @Param("dayEnd") Instant dayEnd,
         @Param("activeStatuses") Collection<AppointmentStatus> activeStatuses
+    );
+
+    List<Appointment> findAllByOrderByStartTimeDesc();
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+        UPDATE Appointment a
+        SET a.status = :expiredStatus, a.expiresAt = null, a.updatedAt = :now
+        WHERE a.status = :pendingStatus
+        AND a.expiresAt IS NOT NULL
+        AND a.expiresAt <= :now
+    """)
+    int expirePendingAppointments(
+        @Param("pendingStatus") AppointmentStatus pendingStatus,
+        @Param("expiredStatus") AppointmentStatus expiredStatus,
+        @Param("now") Instant now
     );
 }
